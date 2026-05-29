@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>AI Summarizer</title>
+    <style>
+      :root{
+        --bg:#071025;
+        --panel:#0c1220;
+        --muted:#93a6bf;
+        --accent:#7c3aed;
+        --glass: rgba(255,255,255,0.03);
+        --radius:14px;
+      }
+      *{box-sizing:border-box}
+      html,body{height:100%}
+      body{
+        margin:0;font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial;
+        background:linear-gradient(180deg,#041022 0%, #071025 60%);color:#e6eef8;padding:28px;
+        -webkit-font-smoothing:antialiased; -moz-osx-font-smoothing:grayscale;
+      }
+      .wrap{max-width:1100px;margin:0 auto}
+      header{display:flex;align-items:center;gap:14px;margin-bottom:20px}
+      header h1{font-size:20px;margin:0}
+      .layout{display:grid;grid-template-columns:1fr 420px;gap:20px}
+      @media (max-width:920px){.layout{grid-template-columns:1fr}}
+
+      .card{background:var(--panel);border-radius:var(--radius);padding:18px;box-shadow:0 8px 30px rgba(2,8,24,0.6)}
+      label{display:block;font-size:13px;color:var(--muted);margin-bottom:8px}
+      textarea{width:100%;min-height:160px;background:var(--glass);border:1px solid rgba(255,255,255,0.03);color:inherit;padding:12px;border-radius:10px;resize:vertical}
+      .controls{display:flex;gap:8px;align-items:center;margin-top:12px}
+      button{background:linear-gradient(180deg,var(--accent),#5b21b6);border:none;color:white;padding:10px 14px;border-radius:10px;cursor:pointer;font-weight:600}
+      button.secondary{background:transparent;border:1px solid rgba(255,255,255,0.06);color:var(--muted)}
+      input[type=file]{color:var(--muted)}
+
+      .result{padding:16px;border-radius:10px;background:linear-gradient(180deg,rgba(255,255,255,0.02),transparent);min-height:160px}
+      .summary{font-size:15px;line-height:1.5;margin-bottom:12px}
+      ul.bullets{padding-left:18px;margin:0;color:var(--muted)}
+      footer{margin-top:18px;color:var(--muted);font-size:13px}
+      .muted{color:var(--muted)}
+      .small{font-size:13px}
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <header>
+        <svg width="40" height="40" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><rect width="24" height="24" rx="6" fill="#071025"/><path d="M6 12h12M6 7h12M6 17h12" stroke="#7c3aed" stroke-width="1.4" stroke-linecap="round"/></svg>
+        <h1>AI Summarizer</h1>
+      </header>
+
+      <div class="layout">
+        <section class="card">
+          <label for="textInput">Text to summarize</label>
+          <textarea id="textInput" placeholder="Paste your text here..."></textarea>
+
+          <div style="margin-top:12px">
+            <label for="pdfFile" class="small">Or upload a PDF</label>
+            <input id="pdfFile" type="file" accept="application/pdf" />
+          </div>
+
+          <div class="controls">
+            <button id="submitText">Summarize</button>
+            <button id="clear" class="secondary">Clear</button>
+            <div style="flex:1"></div>
+            <div class="muted small">Dark responsive UI</div>
+          </div>
+        </section>
+
+        <aside class="card">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+            <strong>Result</strong>
+            <span id="status" class="muted">Idle</span>
+          </div>
+          <div id="result" class="result muted">No summary yet — click <em>Summarize</em> to see results.</div>
+          <footer class="small">Local demo • Backend endpoints: <code>/summarize/text</code> &amp; <code>/summarize/pdf</code></footer>
+        </aside>
+      </div>
+    </div>
+
+    <script>
+      const textInput = document.getElementById('textInput');
+      const pdfFile = document.getElementById('pdfFile');
+      const submitText = document.getElementById('submitText');
+      const clearBtn = document.getElementById('clear');
+      const resultEl = document.getElementById('result');
+      const statusEl = document.getElementById('status');
+      const API_BASE = /(?:127\.0\.0\.1|localhost):5500$/.test(window.location.host)
+        ? 'http://127.0.0.1:8000'
+        : window.location.origin;
+
+      function showStatus(t){ statusEl.textContent = t }
+
+      function renderResult(data){
+        if(!data){ resultEl.classList.add('muted'); resultEl.textContent='No summary yet'; return }
+        resultEl.classList.remove('muted');
+        const summary = data.summary || data.summary_text || '';
+        const bullets = data.bullets || data.bullets || [];
+        let html = '';
+        if(summary) html += `<div class="summary">${escapeHtml(summary)}</div>`;
+        if(bullets && bullets.length){ html += '<ul class="bullets">' + bullets.map(b=>`<li>${escapeHtml(b)}</li>`).join('') + '</ul>' }
+        if(!html) html = '<div class="muted">No structured summary returned.</div>';
+        resultEl.innerHTML = html;
+      }
+
+      function escapeHtml(s){ return String(s).replace(/[&<>"']/g, c=>({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' })[c]) }
+
+      submitText.addEventListener('click', async ()=>{
+        const text = textInput.value || '';
+        if(!text.trim() && !pdfFile.files.length){ showStatus('No input'); return }
+        showStatus('Summarizing...');
+        try{
+          if(pdfFile.files.length){
+            const fd = new FormData(); fd.append('file', pdfFile.files[0]);
+            const r = await fetch(`${API_BASE}/summarize/pdf`, {method:'POST', body:fd});
+            const js = await r.json(); renderResult(js); showStatus('Done');
+          } else {
+            const r = await fetch(`${API_BASE}/summarize/text`, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({text})});
+            const js = await r.json(); renderResult(js); showStatus('Done');
+          }
+        }catch(e){ resultEl.textContent = 'Error: '+ (e.message||e); showStatus('Error') }
+      })
+
+      clearBtn.addEventListener('click', ()=>{ textInput.value=''; pdfFile.value=''; renderResult(null); showStatus('Idle') })
+
+      renderResult(null);
+    </script>
+  </body>
+</html>
